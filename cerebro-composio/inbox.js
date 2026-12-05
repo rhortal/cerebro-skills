@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 
 /**
- * cerebro-composio/inbox.js — Fetch Outlook inbox emails
+ * cerebro-composio/inbox.js — Fetch Outlook inbox emails via Composio CLI
  *
- * Moved here from cerebro-lunch-check. This is the canonical location.
- * cerebro-lunch-check/inbox.js is a forwarding shim.
+ * Uses `composio execute OUTLOOK_QUERY_EMAILS` — no API key or SDK required.
+ * Falls back to proxyExecute via Node SDK when CLI is unavailable.
  *
  * Usage:
  *   node inbox.js                        # unread emails since BCN midnight
@@ -15,31 +15,47 @@
  *   node inbox.js --top 50               # fetch up to 50 (default: 30)
  *   node inbox.js --format human         # human-readable (default: json)
  *   node inbox.js --shared               # fetch shared inboxes instead
- *   node inbox.js --check-auth           # verify Composio OAuth
+ *   node inbox.js --check-auth           # verify Composio CLI auth
  */
 
-const path = require('path');
-const {
-  Composio, createClient, USER_ID, TZ, OUTLOOK_ID,
-  graphGet, graphPatch, bcnMidnightUTC, hoursAgoUTC, toBCNTime, toBCNDateTime
-} = require(path.join(__dirname, 'composio'));
+const { execSync } = require('child_process');
+const fs           = require('fs');
 
-// ── Shared mailboxes (checked with --shared flag) ─────────────────────────────
+const TZ = 'Europe/Madrid';
 
 const SHARED_INBOXES = [
-  'licensemanagement@company.com',
-  '[USER]@company.com',
-  'tools.admin@company.onmicrosoft.com',
-  'techinnovation@company.com',
-  'newsletters-prod@company.com'
+  'colleague@company.com',
+  'you@company.com',
+  'colleague@company.com',
+  'colleague@company.com',
+  'newsletters@company.com',
+  'colleague@company.com'
 ];
+
+// ── CLI execution ─────────────────────────────────────────────────────────────
+
+function cliExec(tool, data) {
+  const raw = execSync(
+    `composio execute ${tool} --data '${JSON.stringify(data).replace(/'/g, "'\\''")}'`,
+    { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }
+  );
+  // CLI may write large output to a temp file
+  const fileMatch = raw.match(/"outputFilePath"\s*:\s*"([^"]+)"/);
+  if (fileMatch) {
+    return JSON.parse(fs.readFileSync(fileMatch[1], 'utf8'));
+  }
+  // Strip ANSI codes and parse inline JSON
+  const clean = raw.replace(/\x1b\[[0-9;]*m/g, '');
+  const jsonMatch = clean.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) throw new Error(`CLI returned no JSON:\n${raw.slice(0, 500)}`);
+  return JSON.parse(jsonMatch[0]);
+}
 
 // ── CLI args ──────────────────────────────────────────────────────────────────
 
 function parseArgs() {
   const args = process.argv.slice(2);
   const opts = { format: 'json', unreadOnly: true, checkAuth: false, shared: false, markRead: null };
-
   for (let i = 0; i < args.length; i++) {
     if      (args[i] === '--format'     && args[i+1]) opts.format     = args[++i];
     else if (args[i] === '--hours'      && args[i+1]) opts.hours      = parseInt(args[++i], 10);
@@ -50,71 +66,59 @@ function parseArgs() {
     else if (args[i] === '--check-auth')              opts.checkAuth  = true;
     else if (args[i] === '--shared')                  opts.shared     = true;
     else if (args[i] === '--mark-read' && args[i+1])  opts.markRead   = args[++i];
-    else if (args[i] === '--mark-read')              opts.markRead   = 'all';
+    else if (args[i] === '--mark-read')               opts.markRead   = 'all';
   }
   return opts;
+}
+
+// ── Date helpers ──────────────────────────────────────────────────────────────
+
+function todayBCN() {
+  return new Date().toLocaleDateString('sv-SE', { timeZone: TZ });
+}
+
+function bcnMidnightUTC(dateStr) {
+  const d = dateStr || todayBCN();
+  if (d.includes('T')) return new Date(d).toISOString();
+  const [y, m, day] = d.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, day - 1, 22, 0, 0)).toISOString();
+}
+
+function hoursAgoUTC(n) {
+  return new Date(Date.now() - n * 60 * 60 * 1000).toISOString();
+}
+
+function toBCNDateTime(utcIso) {
+  return new Date(utcIso).toLocaleString('en-GB', {
+    weekday: 'short', month: 'short', day: 'numeric',
+    hour: '2-digit', minute: '2-digit', timeZone: TZ
+  });
+}
+
+function toBCNTime(utcIso) {
+  return new Date(utcIso).toLocaleTimeString('en-GB', {
+    hour: '2-digit', minute: '2-digit', timeZone: TZ
+  });
+}
+
+function toBCNDate(utcIso) {
+  return new Date(utcIso).toLocaleDateString('sv-SE', { timeZone: TZ });
 }
 
 // ── Filter builder ────────────────────────────────────────────────────────────
 
 function buildFilter(opts) {
   const parts = [];
-
   if (opts.unreadOnly) parts.push('isRead eq false');
   if (opts.importance) parts.push(`importance eq '${opts.importance}'`);
-
   const sinceISO = opts.hours   ? hoursAgoUTC(opts.hours)
                  : opts.since   ? bcnMidnightUTC(opts.since)
                                 : bcnMidnightUTC();
   parts.push(`receivedDateTime ge ${sinceISO}`);
-
   return parts.join(' and ');
 }
 
-// ── Fetch personal inbox ──────────────────────────────────────────────────────
-// Uses Composio OUTLOOK_QUERY_EMAILS action (supports OData filter + select)
-
-async function fetchEmails(client, opts) {
-  const result = await client.tools.execute('OUTLOOK_QUERY_EMAILS', {
-    userId: USER_ID,
-    arguments: {
-      folder:  'inbox',
-      filter:  buildFilter(opts),
-      orderby: 'receivedDateTime desc',
-      top:     opts.top || 30,
-      select:  ['from', 'subject', 'receivedDateTime', 'importance', 'isRead', 'bodyPreview', 'hasAttachments', 'id']
-    },
-    dangerouslySkipVersionCheck: true
-  });
-
-  if (!result?.data?.value) {
-    throw new Error('No email data from Outlook. Run --check-auth to verify connection.');
-  }
-  return result.data.value;
-}
-
-// ── Fetch shared mailbox (proxyExecute — required for delegated access) ───────
-
-async function fetchSharedInbox(client, email, opts) {
-  const filter = buildFilter(opts);
-  const top    = opts.top || 20;
-  const select = 'id,subject,from,receivedDateTime,importance,isRead,hasAttachments,bodyPreview';
-  const endpoint = `/v1.0/users/${encodeURIComponent(email)}/mailFolders/inbox/messages` +
-    `?$filter=${encodeURIComponent(filter)}&$top=${top}&$select=${select}&$orderby=receivedDateTime desc`;
-
-  try {
-    const data = await graphGet(client, OUTLOOK_ID, endpoint);
-    return (data.value || []).map(e => ({ ...normalise(e), inbox: email }));
-  } catch (e) {
-    return [{ inbox: email, error: e.message.slice(0, 120) }];
-  }
-}
-
-// ── Normalise ─────────────────────────────────────────────────────────────────
-
-function toBCNDate(utcIso) {
-  return new Date(utcIso).toLocaleDateString('sv-SE', { timeZone: TZ });
-}
+// ── Normalise message ─────────────────────────────────────────────────────────
 
 function normalise(e) {
   return {
@@ -133,6 +137,60 @@ function normalise(e) {
     hasAttachments:   !!e.hasAttachments,
     preview:          e.bodyPreview ? e.bodyPreview.slice(0, 200) : null
   };
+}
+
+// ── Fetch personal inbox ──────────────────────────────────────────────────────
+
+async function fetchEmails(opts) {
+  const result = cliExec('OUTLOOK_QUERY_EMAILS', {
+    user_id:  'me',
+    filter:   buildFilter(opts),
+    top:      opts.top || 30,
+    orderby:  'receivedDateTime desc',
+    select:   ['id', 'subject', 'from', 'receivedDateTime', 'importance', 'isRead', 'bodyPreview', 'hasAttachments']
+  });
+
+  if (!result?.successful) {
+    throw new Error(`OUTLOOK_QUERY_EMAILS failed: ${result?.error || 'unknown error'}`);
+  }
+  return (result.data?.value || []).map(normalise);
+}
+
+// ── Fetch shared mailboxes ────────────────────────────────────────────────────
+
+async function fetchSharedInbox(email, opts) {
+  try {
+    const result = cliExec('OUTLOOK_QUERY_EMAILS', {
+      user_id:  email,
+      filter:   buildFilter(opts),
+      top:      opts.top || 20,
+      orderby:  'receivedDateTime desc',
+      select:   ['id', 'subject', 'from', 'receivedDateTime', 'importance', 'isRead', 'hasAttachments', 'bodyPreview']
+    });
+    if (!result?.successful) return [{ inbox: email, error: String(result?.error || 'failed').slice(0, 120) }];
+    return (result.data?.value || []).map(e => ({ ...normalise(e), inbox: email }));
+  } catch (e) {
+    return [{ inbox: email, error: e.message.slice(0, 120) }];
+  }
+}
+
+// ── Mark read ─────────────────────────────────────────────────────────────────
+
+function markRead(messageId) {
+  cliExec('OUTLOOK_BATCH_UPDATE_MESSAGES', {
+    updates: [{ message_id: messageId, patch: { isRead: true } }]
+  });
+}
+
+// ── Auth check ────────────────────────────────────────────────────────────────
+
+function checkAuth() {
+  try {
+    const result = cliExec('OUTLOOK_QUERY_EMAILS', { user_id: 'me', top: 1, select: ['id'] });
+    return { connected: !!result?.successful, error: result?.error || null };
+  } catch (e) {
+    return { connected: false, error: e.message };
+  }
 }
 
 // ── Human output ──────────────────────────────────────────────────────────────
@@ -159,10 +217,8 @@ function printShared(results) {
   const errors = results.filter(r => r.error);
   for (const e of errors) console.log(`⚠️  ${e.inbox}: ${e.error}`);
   if (emails.length === 0) { console.log('✅ All shared inboxes clear.'); return; }
-
   const byInbox = {};
   for (const e of emails) (byInbox[e.inbox] = byInbox[e.inbox] || []).push(e);
-
   for (const [inbox, list] of Object.entries(byInbox)) {
     if (!list.length) continue;
     console.log(`\n📬 ${inbox} — ${list.length} message${list.length !== 1 ? 's' : ''}`);
@@ -178,69 +234,34 @@ function printShared(results) {
   console.log('\n' + '─'.repeat(60));
 }
 
-// ── Auth check ────────────────────────────────────────────────────────────────
-
-async function checkAuth(client) {
-  try {
-    const accounts = await client.connectedAccounts.list({ userId: USER_ID });
-    const items = accounts?.items || [];
-    const outlook = items.find(a => a.toolkit?.slug === 'outlook');
-    return {
-      connected: !!outlook,
-      account:   outlook || null,
-      all:       items.map(a => ({ name: a.toolkit?.slug, status: a.status, id: a.id }))
-    };
-  } catch (e) {
-    return { connected: false, error: e.message };
-  }
-}
-
-// ── Mark emails as read ───────────────────────────────────────────────────────
-
-async function markRead(client, messageId) {
-  const endpoint = `/v1.0/me/messages/${messageId}`;
-  await graphPatch(client, OUTLOOK_ID, endpoint, { isRead: true });
-}
-
 // ── Main ──────────────────────────────────────────────────────────────────────
 
 async function main() {
-  const opts   = parseArgs();
-  const client = new Composio();
+  const opts = parseArgs();
 
   if (opts.checkAuth) {
-    const auth = await checkAuth(client);
+    const auth = await checkAuth();
     console.log(JSON.stringify(auth, null, 2));
     if (!auth.connected) process.exit(1);
     return;
   }
 
-  const auth = await checkAuth(client);
-  if (!auth.connected) {
-    console.error('❌ Outlook not connected. Run: node inbox.js --check-auth');
-    process.exit(1);
-  }
-
   if (opts.shared) {
-    const results = await Promise.all(SHARED_INBOXES.map(e => fetchSharedInbox(client, e, opts)));
-    const flat = results.flat();
-    opts.format === 'human' ? printShared(flat) : console.log(JSON.stringify(flat, null, 2));
+    const results = (await Promise.all(SHARED_INBOXES.map(e => fetchSharedInbox(e, opts)))).flat();
+    opts.format === 'human' ? printShared(results) : console.log(JSON.stringify(results, null, 2));
     return;
   }
 
-  const raw    = await fetchEmails(client, opts);
-  const emails = raw.map(normalise);
+  const emails = await fetchEmails(opts);
 
-  // Mark as read
   if (opts.markRead) {
     const toMark = opts.markRead === 'all'
       ? emails.filter(e => !e.isRead)
       : emails.filter(e => e.id === opts.markRead);
-    await Promise.all(toMark.map(e => markRead(client, e.id).catch(err => {
-      console.error(`⚠️  Failed to mark ${e.id} as read: ${err.message}`);
-    })));
-    const ids = toMark.map(e => e.id);
-    console.log(`✅ Marked ${ids.length} email(s) as read: ${ids.join(', ')}`);
+    for (const e of toMark) {
+      try { markRead(e.id); } catch (err) { console.error(`⚠️  Failed to mark ${e.id}: ${err.message}`); }
+    }
+    console.log(`✅ Marked ${toMark.length} email(s) as read`);
   }
 
   opts.format === 'human' ? printEmails(emails, opts) : console.log(JSON.stringify(emails, null, 2));

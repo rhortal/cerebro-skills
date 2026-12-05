@@ -9,8 +9,8 @@ Usage:
     python3 sync_granola.py <vault_path> <start_date> <end_date> [--dry-run]
 
 Example:
-    python3 sync_granola.py /Users/your-username/Documents/Obsidian/Cerebro 2026-02-09 2026-02-13
-    python3 sync_granola.py /Users/your-username/Documents/Obsidian/Cerebro 2026-02-09 2026-02-13 --dry-run
+    python3 sync_granola.py ~/Documents/Obsidian/Cerebro 2026-02-09 2026-02-13
+    python3 sync_granola.py ~/Documents/Obsidian/Cerebro 2026-02-09 2026-02-13 --dry-run
 """
 
 import json
@@ -42,7 +42,7 @@ def list_granola_meetings(start_date, end_date):
     """Query Granola API via claude-code tools."""
     cmd = [
         "cc", "query",
-        "--tool", "mcp__granola__list_meetings",
+        "--tool", "mcp__claude_ai_Granola__list_meetings",
         "--args", json.dumps({
             "time_range": "custom",
             "custom_start": start_date,

@@ -14,7 +14,7 @@ Commits all pending vault changes with a descriptive message and pushes to remot
 - **Not a code commit** — no `feat:`, `fix:`, `chore:` prefixes
 - **Not a PR workflow** — no pull request, no review, no approval
 - **Not a code review** — no linting, no tests, no verification step
-- **Not selective staging** — stage everything (`git add -A`)
+- **Not selective staging** — stage everything (`git add -A`). Exception: [USER] explicitly asks to commit only this session's work (parallel sessions running); then stage only those files and say what stays uncommitted (4 Dec 2026)
 
 ## CRITICAL: Never Leave Files Behind
 
@@ -100,7 +100,7 @@ Process daily note + archive Feb 27 Granola meetings
 Weekend session: home tasks, personal notes, Stuff.md cleanup
 
 - Processed Stuff.md: 6 items cleared (travel, people, tools)
-- New note: Personal/Travel/weekend ideas
+- New note: Personal/Travel/Barcelona weekend ideas
 - Updated Personal/People/[DR3].md with training sponsorship context
 ```
 

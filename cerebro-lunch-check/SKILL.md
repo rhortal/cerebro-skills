@@ -7,6 +7,10 @@ tags: [cerebro, daily, lunch, midday, meetings, inbox, priorities, outlook]
 
 # Cerebro Lunch Check
 
+> **Microsoft 365 approval timeout → Composio:** if any Microsoft 365 MCP call (mail, drafts, calendar, Teams, SharePoint, OneDrive) times out waiting for approval, or the MCP fails, redo it with the Composio CLI. An explicit denial is never routed around, and anything that reaches other people still needs [USER]'s approval in chat first. Details: `Claude System/References/outlook-mcp.md` → "Approval timeout → Composio".
+>
+> **Microsoft 365 itself down** (Composio fails too): see `Claude System/References/skill-boilerplate.md#degraded-mode-microsoft-365-down`.
+
 Midday reset. Bridges morning and afternoon. Surfaces what happened vs. planned, inbox arrivals, updated afternoon priorities.
 
 **Work machine only** (work-machine) — requires Outlook access and Granola MCP.
@@ -29,7 +33,7 @@ Or specify a date (defaults to today):
 ```
 Phase 0: Initialise (<5s)
     ↓
-Phase 1: [Meetings Agent] [Calendar Agent] [Comms Agent]  ← parallel
+Phase 1: [Meetings Agent] [Vault Agent] [Calendar Agent] [Comms Agent]  ← parallel
     ↓
 Phase 2: [Manager] Scan → Priority Update → Daily Note → Commit
 ```
@@ -38,18 +42,29 @@ Phase 2: [Manager] Scan → Priority Update → Daily Note → Commit
 
 ## Phase 0: Initialise
 
-```bash
-scutil --get LocalHostName 2>/dev/null || hostname    # detect machine
-date "+Today is %A, %B %d, %Y"                       # confirm date — NEVER guess
-```
+**Git pull first — always, before anything else.** Races `cerebro-lunch-check-cloud` (14:00 Europe/Madrid Mon-Fri; moved from 14:30 on 2026-11-18, earlier from 13:45 on 2026-10-07 so this morning's notes are synced first). See `Claude System/References/skill-boilerplate.md#git-pull-first` for why and the commands.
 
 Set DATE (YYYY-MM-DD). Confirm work-machine before proceeding.
+
+### Holiday Check
+
+Run `cerebro-holiday-check` now (needs YESTERDAY too — compute it if not already set: `date -v-1d "+%Y-%m-%d"`).
+
+- **`HOLIDAY_TODAY = true`** → skip the rest of this skill entirely. Run `cerebro-holiday-mode` instead and stop.
+- **`RETURNING_TODAY = true`** → continue normally below. Before writing the Midday Check-in, check whether today's daily note already has a `### 🏖️ While You Were Out` section (the morning daily-prep usually adds it). If missing — e.g. this is the first session of the return day — run that digest logic now (copy from `Claude System/Skills/cerebro-daily-prep/references/return-day.md`, the Phase 2 "Return Day: While You Were Out" steps) and insert it near the top of the note before continuing.
+- Neither flag → continue normally, no change.
+
+### Idempotency Check — already ran today?
+
+Check `Daily/DATE.md` for an existing `## 🕐 Midday Check-in` heading (races `cerebro-lunch-check-cloud`, 14:00 Europe/Madrid Mon-Fri). See `Claude System/References/skill-boilerplate.md#idempotency-check--already-ran-today` for the general pattern.
 
 ---
 
 ## Phase 1: Parallel Agents
 
-Spawn all three agents in a single message. Each is independent — pass all necessary context in the prompt. Use `model: haiku` for every agent.
+Spawn all four agents in a single message. Each is independent — pass all necessary context in the prompt. Use `model: sonnet` for every agent: each one summarises, triages or acts on @Cerebro instructions, and the output goes into the daily note (the two `cerebro-obsidian-cli` agents override its Haiku default for this reason). Revised 2026-10-22.
+
+Agent types: Meetings → `cerebro-obsidian-cli`, Vault → `cerebro-obsidian-cli`, Calendar → `cerebro-calendar`, Comms → `cerebro-comms`.
 
 ---
 
@@ -74,6 +89,8 @@ Read each notes file:
 obsidian read file="Work/Granola/[filename-without-extension]"
 ```
 
+If a meeting's summary refers to something shown on screen, check `Granola Attachments/<granola_id>/` and pull the relevant facts from up to 4 images, per the cost rules in `Claude System/References/granola.md` → "Image attachments". Tag them `(from screen, HH:MM)`.
+
 Extract from each:
 - **Key outcomes** — decisions made, things shipped, blockers surfaced
 - **Action items** ([USER]-owned) → append to today's daily note:
@@ -84,7 +101,28 @@ Extract from each:
   ```bash
   obsidian append file="Work/1on1s/[Manager] - Running Agenda" content="- **[DATE] [topic]** — [context]. _(Source: Granola — [Meeting Title])_"
   ```
-- **Wins** — specific people + achievements. Surface in output. **On Fridays: always include wins explicitly in Phase 2 synthesis and in the midday check-in write-up** — they feed the weekly review and must not be silently held.
+- **Wins** — specific people + achievements. Surface in output. **On Fridays: always include wins explicitly in Phase 2 synthesis and in the midday check-in write-up** — they feed the weekly review and must not be silently held. (This is the weekly capture. The Slack wins post is monthly: first Friday of the month only, for the previous month; see Friday Wins Surface.)
+
+**1b. Morning Recap (Pocket):**
+
+Find today's morning recordings:
+```bash
+ls Work/Pocket/Conversations/$TODAY/ 2>/dev/null | while read title; do
+  echo "Work/Pocket/Conversations/$TODAY/$title"
+done
+```
+
+For each recording: read `summary.md` and `action-items.md` (skip `transcript.md`).
+
+Extract from each:
+- **Key outcomes** — decisions made, things shipped, blockers surfaced
+- **Action items** ([USER]-owned) → append to today's daily note
+- **[Manager] agenda candidates** — dedup against `Work/1on1s/[Manager] - Running Agenda`, then append
+- **Wins** — specific people + achievements
+
+If none: skip silently.
+
+**1c. Cross-check Granola/Pocket pairs** — see `Claude System/References/skill-boilerplate.md#granolapocket-cross-check-same-meeting-both-recorded`.
 
 **2. Process Completed Morning 1:1s:**
 
@@ -92,10 +130,11 @@ From Granola notes above, identify meetings where `attendees:` lists exactly one
 
 For each completed morning 1:1:
 1. Open `Work/1on1s/[Person].md`
-2. Check if Notes, Decisions, Actions under today's session heading are blank
-3. If blank: leave blank, note it in output
-4. If [USER] left notes in daily note `📝 Your Notes` tagged with person's name: incorporate them
-5. Update `Work/People/[Name].md` if new context emerged (role changes, priorities, personal context)
+2. **Always link the source recording, regardless of what else gets filled** — append a wikilink to the session heading or straight after Notes: `[[Work/Granola/[filename]|Granola notes]]` or `[[Work/Pocket/Conversations/DATE/Title/summary|Pocket notes]]`. Not synced yet → `_(No Granola/Pocket note synced yet for this session — check back next pass.)_`
+3. Check if Notes, Decisions, Actions under today's session heading are blank
+4. If blank: leave blank, note it in output (the link from step 2 still gets added either way)
+5. If [USER] left notes in daily note `📝 Your Notes` tagged with person's name: incorporate them
+6. Update `Work/People/[Name].md` if new context emerged (role changes, priorities, personal context)
 
 If no morning 1:1s: skip silently.
 
@@ -111,10 +150,10 @@ MEETINGS AGENT:
 
 ---
 
-### Agent B — Calendar Agent
+### Agent B — Vault Agent
 
 **Input:** DATE
-**Output:** afternoon calendar changes, 1:1 readiness, @Cerebro actions, watchlist alerts
+**Output:** @Cerebro actions, watchlist alerts
 
 **Steps:**
 
@@ -131,52 +170,52 @@ Read `Claude System/Watchlist.md`. For each active item: run its check.
 - Found → flag 🔔 in output, append reminder to today's daily note under 📌, move item to Resolved with today's date
 - Not found → skip silently
 
-**3. Calendar Refresh:**
-
-Fetch full day schedule using **Anthropic Outlook MCP** (preferred on work-machine):
+**Output (max 4 lines):**
 ```
-mcp__claude_ai_Microsoft_365__outlook_calendar_search  query:"*"  afterDateTime:"DATE"  beforeDateTime:"DATE"  order:"oldest"  limit:25
-```
-**MCP returns UTC — always add +2h in summer (CEST, Apr–Oct) or +1h in winter (CET, Nov–Mar) to get Barcelona local time.** Fallback if unavailable:
-```bash
-node "Claude System/Skills/cerebro-calendar/calendar.js" DATE --format human
+VAULT AGENT:
+- @Cerebro: [actions taken / none]
+- Watchlist: [alerts / clear]
 ```
 
-Compare against morning plan. Flag:
+---
+
+### Agent C — Calendar Agent (`subagent_type: cerebro-calendar`)
+
+**Input:** DATE, morning plan
+**Output:** afternoon calendar changes, 1:1 readiness
+
+**Steps:**
+
+**1. Calendar Refresh:**
+
+Fetch full day schedule using **Anthropic Outlook MCP** (preferred on work-machine) — see `Claude System/References/date-handling.md#mcp-calendar-times-are-utc--always-convert` for MCP-to-Barcelona time conversion. Fallback: `node "Claude System/Skills/cerebro-calendar/calendar.js" DATE --format human` (already returns local time).
+
+Compare against the morning plan passed in the prompt. Flag:
 - New meetings added (prep needed?)
 - Meetings cancelled (time freed)
 - Time changes (knock-on effects)
-- New conflicts
+- New conflicts (accepted-vs-accepted only; ignore anything tentative)
 
 If unchanged: one-liner "Afternoon schedule unchanged".
 
-**4. Afternoon 1:1 Readiness:**
+**2. Afternoon 1:1 Readiness:**
 
-Identify 1:1s in the afternoon schedule using these patterns (any match):
-- Subject contains: `1:1`, `1 on 1`, `one-on-one`, `[USER] & [Name]`, `[Name] & [USER]`, `catch-up`, `catch up`, `regular`
-- Exactly 1 non-[USER] attendee (required, not optional)
-- Known recurring subjects: `[USER] & [DR1]`, `[USER] & [DR2]`, `1:1 [USER] ↔ [DR3]`, `Weekly Catch Up with [USER]`, `Catch up — [Name]`, `[Name] / [USER]`
-
-Do NOT restrict to direct reports — [USER] has 1:1s with peers, stakeholders, and external contacts too.
-
-For each: check `Work/1on1s/[Person].md` — does today's session entry exist?
-- Not prepared → flag for Phase 2 (will trigger `/cerebro-1on1-prep`)
-- Already prepared → note "ready"
+See `Claude System/References/skill-boilerplate.md#1-1-identification-patterns` for pattern-matching and readiness-confirmation logic.
+- No match → flag for Phase 2 (will trigger `/cerebro-1on1-prep`)
+- Match found → note "ready"
 
 If a 1:1 is within 2 hours: flag prominently.
 
-**Output (max 8 lines):**
+**Output (max 6 lines):**
 ```
 CALENDAR AGENT:
-- @Cerebro: [actions taken / none]
-- Watchlist: [alerts / clear]
 - Calendar changes: [changes / unchanged]
 - Afternoon 1:1s: [person: ready/needs prep / none]
 ```
 
 ---
 
-### Agent C — Comms Agent
+### Agent D — Comms Agent (`subagent_type: cerebro-comms`)
 
 **Input:** DATE
 **Output:** inbox, Teams, Slack
@@ -196,11 +235,13 @@ node "Claude System/Skills/cerebro-lunch-check/inbox.js" --hours 6 --format huma
 
 Surface at most 3 items, categorised: action required / urgent / FYI. If clean: one line.
 
+**Sent Items check:** before reporting anything as unsent, "in Drafts" or awaiting [USER]'s send, search Sent Items (`outlook_email_search` with `folderName: "Sent Items"`, by subject or recipient, `afterDateTime` = the draft's creation date). If it is there, drop the reminder or mark it sent with the send time. (Added 2026-12-01: a draft sent on 30 Nov was reported as still in Drafts.)
+
 Shared inbox check (only if expecting activity — skip silently otherwise):
 ```bash
 node "Claude System/Skills/cerebro-lunch-check/inbox.js" --hours 6 --shared --format human
 ```
-Shared inboxes: `shared-inbox1@`, `user@`, `tools-admin@company`, `shared-inbox2@`.
+Shared inboxes (list yours): e.g. `product@` (customer/stakeholder inbox — flag recurring issues and stakeholder feedback/ideas for [USER]; routine support tickets not for him don't need surfacing here — see `cerebro-product-digest` for the weekly Monday roll-up).
 
 **2. Claude Inbox:**
 ```bash
@@ -239,28 +280,52 @@ Run after all Phase 1 agents complete.
 
 ### Trigger 1:1 Prep if Needed
 
-If Calendar Agent flagged any afternoon 1:1 as unprepared: run `/cerebro-1on1-prep` now before continuing.
+If the Calendar Agent flagged any afternoon 1:1 as unprepared: run `/cerebro-1on1-prep` now before continuing.
 
 ### [Manager] Agenda Scan
 
-Review all Phase 1 outputs for [Manager] candidates not already added by the Meetings Agent:
-- Inbox items with strategic/cross-team significance
-- Teams/Slack signals needing [Manager]'s steer
-- Any blocker [USER] can't resolve alone
+See `Claude System/References/skill-boilerplate.md#manager-agenda-scan`. Source tag for this skill: `lunch check`.
 
-If found: read `Work/1on1s/[Manager] - Running Agenda` to deduplicate, then append under `## Pending`:
-```markdown
-- **[DATE] [topic]** — [context]. _(Source: lunch check)_
-```
-Skip silently if nothing qualifies.
+### Meeting Candidates Scan
+
+See `Claude System/References/skill-boilerplate.md#meeting-candidates-scan`.
+
+**Thursday only — Minutes and actions (run first, replaced 2026-11-05):** if today is Thursday, run `cerebro-thursday-minutes` now, before the doc-creation phase below. It fills the Minutes and Actions sections of today's Technology Management Meeting and Product and Tech Leadership Team pages from Granola/Pocket, creates next week's pages, moves anything not discussed to them, drafts the Slack follow-up to each channel, and asks [USER] to confirm before posting. Idempotent; session review calls it again to catch anything that wasn't ready at lunch. Skip entirely on any other day.
+
+**Meeting minutes, every day (added 2026-11-06):** after the Thursday step above (if any), run `cerebro-meeting-minutes` in local mode:
+- Pick up any `vault-drafted` runs from the cloud routine and create their Outlook and Slack drafts.
+- Draft minutes for this morning's finished meetings that match a profile (SLT, the AI community, MD chats, team 1:1s, [Manager] trilaterals, peer catch-ups) and have no state entry yet.
+- Run its two checks if [USER] is in the session; otherwise leave the review blocks.
+
+Never sends.
+
+**Thursday only — next week's pages:** no separate step. `cerebro-thursday-minutes` (above) runs `cerebro-agenda-rollover`'s Rollover Phase itself, after writing today's minutes and before tidying today's page, and folds next week's link into its confirmed Slack follow-up (changed 2026-11-05).
+
+### MD Engagement Scan
+
+See `Claude System/References/skill-boilerplate.md#md-engagement-scan`.
+
+### P&T Leadership Main Topic — Candidate Themes (Wednesdays only)
+
+**Check day of week first** (`date +%A`) — skip entirely on any other day.
+
+Wednesdays only: read `Claude System/Skills/cerebro-lunch-check/references/wednesday.md` (Main Topic sourcing, the candidates subsection template and the no-Slack-post rule) and follow it.
+
+### Agenda Content Pre-fill (Wednesdays only)
+
+**Check day of week first** (`date +%A`) — skip entirely on any other day.
+
+Run `cerebro-agenda-rollover`'s Content Pre-fill Phase now, right after the Main Topic step above — drafts [USER]'s own sections (PTLT Metrics pulse callout, TMM AOB list) directly into next Thursday's already-created Notion pages, one day ahead, so he isn't writing them live in the room.
 
 ### Friday Wins Surface
 
-**On Fridays only:** before writing the daily note, compile the wins list from the Meetings Agent output. Include it in the midday check-in under a `### 🏆 Wins` section. Format as a bullet list: person + achievement. This feeds the weekly review and must not be skipped.
+Fridays only: read `Claude System/Skills/cerebro-lunch-check/references/friday.md` (monthly Slack wins post note, the weekly wins list and the scheduled-posts check) and follow it. Skip on other days.
 
 ### Priority Update
 
 Synthesise all inputs into updated afternoon priorities:
+
+**Draft items:** before adding any "review/send the draft" reminder (or asking about a draft), run the Live State Check in `Claude System/References/skill-boilerplate.md`. Drop the reminder if the message has already been sent.
 - What changed from the morning plan
 - What moved up based on morning meetings
 - What can be deferred
@@ -268,33 +333,22 @@ Synthesise all inputs into updated afternoon priorities:
 
 ### Write Daily Note
 
-Add `## 🕐 Midday Check-in` to today's daily note, immediately before `## 📝 Your Notes`:
+Add `## 🕐 Midday Check-in` to today's daily note, immediately before `## 📝 Your Notes`. Format revised 2026-11-02: grouped by when [USER] acts, not by source.
 
-```markdown
-## 🕐 Midday Check-in — [HH:MM]
+Before writing the block, read `Claude System/Skills/cerebro-lunch-check/references/midday-checkin-template.md` (the block layout, Wins table and table rule) and write to it.
 
-### 📋 Morning Recap (max 3 lines)
-- Meetings: [key outcomes, one line each]
-- Decisions: [any made this morning]
-- Surprises: [what changed from plan — omit if none]
+**Rules:**
+- **Hard cap: 20 lines** for the whole block; aim for 12–16. No empty sections, no `###` headings except Wins.
+- **Mention each item once.** Inbox, Teams and Slack items that need action go into the numbered priorities (with who and where from); everything else goes in Tomorrow or FYI. No separate Inbox / Teams / Slack / Schedule sections.
+- **Max 4 priorities.** Line 4 can bundle quick tasks.
+- **Morning lines ≤30 words**, with the detail left in the linked 1:1 or Granola note.
+- **Filling gaps after another run** (local after cloud, or a second pass): merge into the existing lines and priorities, and add the time to the heading (`— 15:05 (cloud) · 15:40 (local)`). Never append an "Added locally" block.
 
-### 📬 Inbox
-- [Action item 1] / [Action item 2] — or "Clear"
-- Shared: [notable items — or "Clear"]
+### Commit and push — immediately after writing the note (added 2026-10-07)
 
-### 💬 Teams / Slack
-- Teams: [DMs/group items, or "Clear"]
-- Slack: [mentions/threads, or "Clear"]
+As soon as the `## 🕐 Midday Check-in` block is written (and any vault files this run touched), commit and push — do not leave it for the auto-sync or `/cerebro-session-review`. `cerebro-lunch-check-cloud` fires at 14:00 Europe/Madrid, clones from GitHub, and exits immediately if it finds a Midday Check-in heading in today's note; it can only see this one if it has been pushed. An unpushed local check-in means the cloud run does the whole job a second time (and may clobber this section).
 
-### 🗓️ Afternoon Schedule
-[Changes from morning plan — or "Unchanged"]
+1. Delegate to the `cerebro-git` agent (never run git directly; same as `/cerebro-commit`). It does `gh auth switch --user your-username`, `git pull --rebase`, then commits and pushes to `main`.
+2. Commit message: `cerebro: lunch check DATE`. No co-author line or any other trailer (CLAUDE.md, no attribution).
+3. Confirm the push succeeded before reporting the lunch check as done. If the push fails, say so explicitly and tell [USER] the cloud routine will duplicate the check-in until it is pushed.
 
-### 🎯 Updated Afternoon Priorities (max 3 items)
-1. [Highest value item]
-2. [Second priority]
-3. [Third if genuinely distinct]
-
-**Deferred to tomorrow**: [items that no longer make today's cut]
-```
-
-**Hard cap:** Entire `## 🕐 Midday Check-in` block must be **max 20 lines**. Subsections with nothing to report: one line (e.g. `📬 Inbox: Clear`) — no empty bullets.

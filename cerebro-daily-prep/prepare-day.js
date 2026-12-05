@@ -307,7 +307,7 @@ async function main() {
   endOfDay.setHours(23, 59, 59, 999);
 
   const result = await composio.tools.execute('OUTLOOK_LIST_EVENTS', {
-    userId: 'user-cerebro',
+    userId: 'your-cerebro-user',
     arguments: {
       startDateTime: startOfDay.toISOString(),
       endDateTime: endOfDay.toISOString()

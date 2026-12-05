@@ -1,0 +1,38 @@
+{
+  "title": "Alex Rivera — Workload Allocation",
+  "period_label": "Weeks 1-4, 2026 (sample)",
+  "scale_focus_to_target": true,
+  "projects": [
+    {"name": "Product workstream A", "description": "Core feature build, releases, pilots"},
+    {"name": "Product workstream B", "description": "Secondary initiative / experiments"},
+    {"name": "Data & Analytics", "description": "Dashboards, investigations, reporting data"},
+    {"name": "CRM / Ops", "description": "CRM, support tickets, vendor/service work"},
+    {"name": "Leadership, Reporting & Coordination", "description": "Standups, 1:1s, leadership, status reports, coaching"}
+  ],
+  "weeks": [
+    {"label": "Wk1", "dates": "Jan 5-9",  "note": "Full week",     "target": 44},
+    {"label": "Wk2", "dates": "Jan 12-16","note": "Full week",     "target": 44},
+    {"label": "Wk3", "dates": "Jan 19-23","note": "Mon holiday",   "target": 35},
+    {"label": "Wk4", "dates": "Jan 26-30","note": "Crunch week",   "target": 50}
+  ],
+  "meetings": [
+    [2, 1, 1, 3],
+    [1, 1, 0, 1],
+    [1, 2, 1, 1],
+    [3, 3, 2, 2],
+    [9, 8, 7, 6]
+  ],
+  "focus": [
+    [10, 8, 6, 14],
+    [4, 6, 2, 3],
+    [9, 11, 6, 8],
+    [5, 4, 3, 2],
+    [2, 2, 1, 3]
+  ],
+  "source_notes": [
+    "Calendar (meetings), weeks 1-4.",
+    "Slack/Teams messages authored by the user.",
+    "Notion/Jira project pages.",
+    "Cowork session history + Claude Code logs (if provided)."
+  ]
+}

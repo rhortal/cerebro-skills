@@ -7,6 +7,8 @@ tags: [cerebro, weekly, review, granola]
 
 # Cerebro Weekly Review
 
+**Template gaps:** if a document this skill writes is missing a section it needs, add the section and log the gap (`Claude System/References/skill-boilerplate.md` → Template Gaps). Never change a shared template unprompted.
+
 ## Usage
 ```
 /cerebro-weekly-review
@@ -56,64 +58,75 @@ Zero-pad all week numbers: W06 not W6.
 
 ### Determine Date Range
 
-```bash
-# Monday of current week
-date -v-$(date +%u)d+1d "+%Y-%m-%d"
-# Friday of current week
-date -v-$(date +%u)d+5d "+%Y-%m-%d"
-```
+See `Claude System/References/date-handling.md#canonical-mondayfriday-of-week` for the BSD-`date`-safe computation (`$MONDAY` / `$FRIDAY`).
 
 ### Check Prerequisites
 
-Before spawning Phase 1 agents, verify:
+Before spawning Phase 1 agents, verify (reuse `$MONDAY`/`$FRIDAY` from above — don't recompute):
 
 ```bash
-ls Work/Granola/ | grep "$(date -v-$(date +%u)d+1d '+%Y')-W" 2>/dev/null || \
-ls Work/Granola/ | grep "$(date -v-1d '+%Y-%m-%d')" | grep -v transcript
+command ls Work/Granola/ | grep -v transcript | awk -v mon="$MONDAY" -v fri="$FRIDAY" 'substr($0,1,10) >= mon && substr($0,1,10) <= fri'
 ```
 
 Also check that `Work/Weekly Reviews/` exists. If missing files or Granola notes are sparse, note it but continue.
+
+Two more filename-comparison gotchas — see `Claude System/References/date-handling.md#comparing-filenames-against-a-date-range`.
 
 ---
 
 ## Phase 1: Parallel Agents
 
-Spawn all three agents simultaneously. Use `model: haiku` for every agent.
+Spawn all three agents simultaneously. Use `model: sonnet` for every agent: they extract action items, wins and carry-overs across the whole week. Revised 2026-10-22.
 
 ---
 
 ### Agent A — Meetings Agent
 
-**Returns:** all Granola notes from this week, extracted action items, [Manager] candidates, wins
+**Returns:** all Granola + Pocket notes from this week, extracted action items, [Manager] candidates, wins, reading list links
+
+**Granola and Pocket are equivalent sources. Always check both.**
 
 **Steps:**
 
-Find all Granola notes from this week (Mon–Fri):
-```bash
-MONDAY=$(date -v-$(date +%u)d+1d "+%Y-%m-%d")
-FRIDAY=$(date -v-$(date +%u)d+5d "+%Y-%m-%d")
-ls Work/Granola/ | grep -v transcript | \
-  awk -v mon="$MONDAY" -v fri="$FRIDAY" '$0 >= mon && $0 <= fri'
-```
+1. Find all Granola notes from this week (Mon–Fri) — reuse `$MONDAY`/`$FRIDAY` from Phase 0 if already computed this run; otherwise compute per Phase 0's "Determine Date Range" gotcha (BSD `date` can't chain two `-v` offsets):
+   ```bash
+   command ls Work/Granola/ | grep -v transcript | \
+     awk -v mon="$MONDAY" -v fri="$FRIDAY" 'substr($0,1,10) >= mon && substr($0,1,10) <= fri'
+   ```
+   Read **all** returned files (notes only — never `-transcript.md` files).
 
-Read **all** returned files (notes only — never `-transcript.md` files).
+2. Find all Pocket recordings from this week:
+   ```bash
+   find Work/Pocket/Conversations -mindepth 1 -maxdepth 1 -type d | while read d; do
+     ddate=$(basename "$d")
+     [[ "$ddate" >= "$MONDAY" && "$ddate" <= "$FRIDAY" ]] && ls "$d" | while read title; do
+       echo "$d/$title"
+     done
+   done
+   ```
+   For each folder: read `summary.md` and `action-items.md`. Skip `transcript.md`.
 
-From each meeting note, extract:
-- **Decisions made** — explicit and implied
-- **Action items** — owner, what, by when
-- **[Manager] agenda candidates** — strategic, cross-functional, resource requests, risks
-- **Wins** — specific people + achievements
-- **Key metrics/numbers** mentioned
+3. From each Granola note and Pocket recording extract:
+   - **Decisions made** — explicit and implied
+   - **Action items** — owner, what, by when
+   - **[Manager] agenda candidates** — strategic, cross-functional, resource requests, risks
+   - **Wins** — specific people + achievements
+   - **Key metrics/numbers** mentioned
+   - **Reading list candidates** — articles, papers, books, or URLs referenced as worth reading. Only include genuinely substantive items — not incidental mentions.
+
+4. **Append reading list candidates** per `Claude System/References/skill-boilerplate.md#reading-list-append-format` (source tag: `Granola/Pocket, DATE`).
 
 **Output:**
 ```
 MEETINGS AGENT:
-- Meetings read: [count and names]
+- Granola notes read: [count]
+- Pocket recordings read: [count]
 - Decisions: [list]
 - Action items: [list with owners]
 - [Manager] candidates: [list / none]
 - Wins: [list / none]
 - Metrics: [numbers mentioned]
+- Reading list: [N items added / none]
 ```
 
 ---
@@ -152,34 +165,7 @@ Run after all Phase 1 agents complete. Use Meetings Agent + Context Agent output
 
 File: `Work/Weekly Reviews/Actions & Insights (WXX).md`
 
-```markdown
----
-week: "YYYY-WXX"
-date: YYYY-MM-DD
-tags: [work, weekly-review, actions]
----
-
-# Actions & Insights — Week WXX
-
-## 💡 Key Insights
-[5–8 one-liners. Each is a finding, not a fact. Format: **Bold theme**: one sentence explanation.]
-
-## ✅ Completed This Week
-[Bullet list — specific wins, shipped items, closed loops. Named owners. No vague "progress on X".]
-
-## ⚡ Decisions Made
-[Bullet list — what was decided, by whom, any dependencies. Flag ⏳ for pending.]
-
-## 🔥 Actions Required
-[Grouped by urgency. 🔴 Critical (by when) / 🟡 Important / 🟢 Ongoing]
-[Named owner for every item. Specific by-when where known.]
-
-## 🚧 Blockers & Risks
-[Only real blockers — something actively preventing progress. Owner + what's needed.]
-
-## 📊 Metrics
-[Concrete numbers from this week. metric: value — context ↑↓→]
-```
+Before writing the file, read `Claude System/Skills/cerebro-weekly-review/references/actions-insights-template.md` (the frontmatter and section layout) and write to it.
 
 **Rules:** Under 40 lines. One-liners only in Key Insights. No paragraphs. No sub-headings inside sections.
 
@@ -187,28 +173,7 @@ tags: [work, weekly-review, actions]
 
 File: `Work/Weekly Reviews/Urgent Tasks (WXX+1).md`
 
-```markdown
----
-week: "YYYY-WXX+1"
-date: YYYY-MM-DD
-tags: [work, weekly-review, tasks]
----
-
-# Urgent Tasks — Week WXX+1
-
-## 🔴 Critical
-- [ ] [Owner]: [specific task] — by [date/day]
-
-## 🟡 Important
-- [ ] [Owner]: [specific task]
-
-## 🟢 Carry-overs
-[Items from previous Urgent Tasks that weren't completed — include original week]
-- [ ] [Owner]: [task] _(from WXX)_
-
-## 📋 Reminders
-[Calendar reminders, recurring tasks, prep needed for next week]
-```
+Before writing the file, read `Claude System/Skills/cerebro-weekly-review/references/urgent-tasks-template.md` (the frontmatter and section layout) and write to it.
 
 **Rules:** Every item has a named owner. Vague items ("follow up on X") are forbidden — who, what, by when. Carry-overs explicitly marked.
 
@@ -216,7 +181,7 @@ tags: [work, weekly-review, tasks]
 
 ## Phase 3: Parallel Deliverables
 
-Spawn three agents simultaneously after Phase 2 completes. Use `model: haiku` for every agent.
+Spawn three agents simultaneously after Phase 2 completes. Agent E (Narrative) uses `model: opus`: it writes the long-form review [USER] reads and shares. The others use `model: sonnet` (summarising). Revised 2026-10-22.
 
 ---
 
@@ -226,116 +191,7 @@ Spawn three agents simultaneously after Phase 2 completes. Use `model: haiku` fo
 
 **File:** `Work/Weekly Reviews/YYYY-WXX (Mon-Fri).md`
 
-```markdown
----
-week: "YYYY-WXX"
-date-range: "Mon DD Mmm – Fri DD Mmm YYYY"
-tags: [work, weekly-review, narrative]
----
-
-# YYYY-WXX (Mon DD Mmm – Fri DD Mmm)
-
-## Executive Summary
-
-**Theme**: [3–5 word theme capturing the week's character]
-
-[2–3 sentences. What kind of week was it? Write this last — it should capture the week's character, not list events.]
-
----
-
-## Major Themes
-
-### 1. [Theme Title]
-[3–6 bullets. Specific facts, numbers, names. Sub-bullets for detail. Name themes specifically — not "Product Updates" but "Placement Test Launch Readiness".]
-
-[4–6 themes total]
-
----
-
-## Key Decisions Made
-
-| Decision | Impact | Owner |
-|----------|--------|-------|
-| [what was decided] | [what changes] | [who] |
-
-[5–10 decisions. Flag ⏳ for pending.]
-
----
-
-## Action Items & Next Steps
-
-### 🔴 Critical / Urgent
-### 🟡 Important
-### 🟢 Ongoing
-
----
-
-## People & Relationships
-
-### Key Relationships This Week
-
-| Person | Role | Context This Week | Next Action |
-|--------|------|-------------------|-------------|
-
-[Only people who featured meaningfully. 6–12 rows typical.]
-
----
-
-## Metrics & Performance
-
-[Bullet list of concrete numbers. metric: value — context — direction ↑↓→]
-
----
-
-## External Context
-
-[Travel, holidays, org changes, market events — anything not internal-operational.]
-
----
-
-## Insights & Reflections
-
-### 📊 Operational
-[2–3 numbered paragraphs. Bold theme statement + 2–4 sentences of analysis. What's the pattern? What is this symptom of?]
-
-### 🎯 Strategic
-[2–3 numbered paragraphs. Zoom out — what does this week tell you about direction?]
-
-### 👥 People & Culture
-[2–3 numbered paragraphs. Dynamics, morale, leadership signals. Where did the team live up to [COMPANY] values — [VALUE_1], [VALUE_2], [VALUE_3], [VALUE_4]?]
-
----
-
-## Next Week Priorities
-
-1. [Priority — specific, named]
-[5 priorities total]
-
----
-
-## 🎉 Wins & Celebrations
-
-[Name people. Name achievements. Specific — not "good work on the release" but who did what. Aim for **at least 10 items** — cast wide: small acts of initiative, cross-team support, customer-facing moments, process improvements, not just big launches.]
-
-[COMPANY] values lens:
-- 💙 **[VALUE_1]** — looked out for a colleague, supported customer experience
-- 🔴 **[VALUE_2]** — hard decision made, risk taken, challenge surfaced
-- 🤝 **[VALUE_3]** — integrity shown, accountability taken
-- 🔍 **[VALUE_4]** — something learned, new approach tried
-
-Include a **Share?** column so [USER] can mark which ones to call out publicly.
-
-| Person / Team | What they did | Value | Share? |
-|---------------|---------------|-------|--------|
-| [Name] | [Specific achievement] | Be [X] | [ ] |
-
----
-
-## Related
-- [[Actions & Insights (WXX)]]
-- [[Urgent Tasks (WXX+1)]]
-- [[YYYY-WXX-1 (prev Mon-Fri)]]
-```
+Before writing the narrative, read `Claude System/Skills/cerebro-weekly-review/references/narrative-template.md` (the full document layout, including the People CRM Sweep steps that run before the document is written, the Wins & Celebrations table and the Related links) and write to it.
 
 **Rules:** Executive Summary written last. Insights = analysis, not summary. Tone: direct, analytical. Not a press release.
 
@@ -343,7 +199,7 @@ Include a **Share?** column so [USER] can mark which ones to call out publicly.
 
 ### Agent F — Newsletter Agent (Work + Friday only)
 
-Invoke `cerebro-newsletter-summary`. It reads `newsletters-prod@company.com` since last run (max 7 days) and writes to `Work/Newsletters/YYYY-WXX.md`.
+Invoke `cerebro-newsletter-summary`. It reads `newsletters@company.com` since last run (max 7 days) and writes to `Work/Newsletters/YYYY-WXX.md`.
 
 Surface as: `📰 Newsletters: X newsletters summarised → Work/Newsletters/YYYY-WXX.md`
 
@@ -356,6 +212,18 @@ Skip silently if already run today or nothing new found.
 
 Run after Phase 3 completes.
 
+### Backlog Nudge
+
+Quick weekly check on two running queues — flag stale items for [USER]'s attention, no auto-changes.
+
+1. **Focus Work Queue** (`Work/Focus Work Queue.md`) — read all unchecked `[ ]` items in the Backlog. Flag any that have been there for 2+ weeks (no date = assume stale if below the most recent datable item). Surface as: _"Focus queue: X items — oldest: [item]. Still relevant?"_
+
+2. **Reading List** (`Work/Reading List.md`) — read all unchecked `[ ]` items in the Queue section. Flag any that have been there since before last week's review. Surface as: _"Reading list: X unchecked items. Want to drop any before next week?"_
+
+Include both in the weekly review summary output. If both are clear, skip silently.
+
+---
+
 ### Content Harvest
 
 Seed cerebro-writing's Content Queue with insights from this week's work.
@@ -364,7 +232,24 @@ Seed cerebro-writing's Content Queue with insights from this week's work.
 
 2. **Scan Narrative Insights & Wins** for additional seeds. Good candidates: decisions against conventional wisdom, interesting wins, frameworks tested in practice.
 
-3. **Append seeds to** cerebro-writing `Thought Challenger/Content Queue.md` under 🟡 Needs Shaping. One bullet per seed: angle + source note.
+3. **Append seeds to** cerebro-writing `Writing/Thought Challenger/Content Queue.md` as a new `## 🟡 Needs Shaping (WXX harvest — YYYY-MM-DD)` section, placed above the previous week's harvest section. One bullet per seed: angle + source note.
+
+---
+
+### Tracked Submodules Freshness Check
+
+Check each tracked git submodule in `cerebro-work/Claude System/Skills/` for updates: `cerebro-composio` ([USER]'s own private repo), `frontend-slides`, `humanizer` and `openrouter-skills`. (`cerebro-writing/Claude System/Skills/humanizer` is a symlink to the cerebro-work copy, not a submodule; skip it. The mock-tests video submodule is not initialised; skip it.) Cross-check the list against `.gitmodules` at the monorepo root and flag any submodule there that this list misses.
+
+For each submodule:
+
+1. Fetch the latest from origin: `cd "[vault]/Claude System/Skills/[submodule]" && git fetch origin main`. For `cerebro-composio`, first make sure it is on `main` (`git checkout main`), since an update can leave it on a detached HEAD (`Rules and Conventions.md` → Editing the `cerebro-composio` skill).
+
+2. Compare local HEAD to `origin/main`:
+   - **If up to date:** surface _"[submodule] submodule: up to date."_ — continue to next.
+   - **If behind:** report how many commits behind (`git rev-list --count HEAD..origin/main`), summarise changes in one line (`git log --oneline HEAD..origin/main | head -1`), then fast-forward: `git merge --ff-only origin/main`. Stage the updated gitlink in the parent repo: `git add "Claude System/Skills/[submodule]"` from the vault root.
+   - **If ahead or diverged** (local commits not on origin, likely only `cerebro-composio`): don't merge. Surface _"[submodule] has unpushed local commits"_ for [USER] to push from inside the submodule first.
+
+3. All updates will be included in the normal end-of-review commit via `/cerebro-commit` — do not make separate commits.
 
 ---
 
@@ -372,17 +257,24 @@ Seed cerebro-writing's Content Queue with insights from this week's work.
 
 Read `Work/Weekly Reviews/Weekly Reviews Index.md`. Prepend at top of current year's section:
 
-```markdown
-### Week XX ([Mon date]–[Fri date], YYYY)
-- [[YYYY-WXX (Mon date-Fri date)]] — narrative review
-- [[Actions & Insights (WXX)]]
-- [[Urgent Tasks (WXX+1)]]
-- [[Team Note (WXX)]] — team & SLT recognition note
-```
+Before prepending the entry, read `Claude System/Skills/cerebro-weekly-review/references/index-entry-template.md` (the entry layout) and use it.
 
 If no current year section: add `## YYYY` above previous year.
 
 ---
+
+### Vault Evolution weekly fold
+
+Files: `Claude System/Vault Evolution.md` (summary, in the vault) and `../Archives/cerebro-work/Claude System/Vault Evolution - log.md` (verbatim log, outside the vault; path from the vault root).
+
+1. **Move entries.** Cut every dated entry under `## This week` and insert them verbatim at the top of the log, directly above its newest entry (keep their order, newest first). Do not edit their text. Check each moved heading now appears in the log (`/usr/bin/grep -F` per heading).
+2. **Fold lessons.** For each moved entry, decide whether it changes how the vault works or holds a durable lesson:
+   - system change → update the matching `## Current shape` bullet (keep pointers to the authoritative file, don't restate rules);
+   - durable lesson → one line under the right `## Standing lessons` theme: lesson, origin date in brackets, pointer if it lives elsewhere. Merge with an existing bullet rather than adding a near-duplicate; if it reverses an older lesson, rewrite that bullet to the current truth;
+   - something started or flagged but not finished → one line under `## Open threads` with date and file.
+3. **Close threads.** Check each `## Open threads` line against live state (the note it points to, `Persistent Reminders.md`, `Watchlist.md`, `Work/Tasks/` `status: active`); remove resolved ones. Don't list items already tracked there, except in the single "tracked elsewhere" line.
+4. **Empty `## This week`**, leaving only its one-line explainer.
+5. Keep the summary under 25 KB (`wc -c`). Surface a one-line result: entries moved, lessons added or updated, threads opened or closed.
 
 ---
 
@@ -399,20 +291,13 @@ If no current year section: add `## YYYY` above previous year.
 - [ ] Content seeds added to cerebro-writing Content Queue
 - [ ] Newsletter summary complete (or skipped)
 - [ ] `Weekly Reviews Index.md` updated — new entry at top
+- [ ] Vault Evolution weekly fold done: `## This week` entries moved verbatim to the top of `Vault Evolution - log.md` (headings grep-checked), lessons folded into Current shape / Standing lessons / Open threads, resolved threads closed, `## This week` empty, summary under 25 KB
 
 ---
 
 ## Common Mistakes
 
-| Mistake | Fix |
-|---------|-----|
-| A&I too long — paragraphs, sub-headings | Strip to one-liners. Move depth to narrative. |
-| Narrative too listy | Should read like analysis, not a meeting transcript |
-| Urgent Tasks vague ("follow up on X") | Who, what, by when — always |
-| Files saved to `Work/` root | Files belong in `Work/Weekly Reviews/` |
-| Wrong week number on Urgent Tasks | Urgent Tasks = WXX+1 |
-| Week number not zero-padded | W06 not W6 — affects sorting and links |
-| Not reading previous Urgent Tasks | Carry-overs must appear in new document |
-| Index entry added at bottom | Newest goes at top of year section |
-| Insights are summaries | Insights = analysis — what does it mean, not what happened |
-| Phase 3 agents run sequentially | Narrative, Newsletter, and WordPress run in parallel |
+- **A&I too long** — strip to one-liners; move analysis depth to narrative
+- **Urgent Tasks vague** — always include who, what, by when; carry-overs required
+- **Insights vs summaries** — insights = analysis (what does it mean), not what happened
+- **Phase 3 timing** — narrative, newsletter, WordPress run in parallel

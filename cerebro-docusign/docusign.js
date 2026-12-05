@@ -20,7 +20,7 @@
 const path = require('path');
 const { Composio } = require('../cerebro-composio/composio');
 
-const OUTLOOK_ACCOUNT_ID = 'YOUR_CLAUDE_INBOX_ACCOUNT_ID';
+const OUTLOOK_ACCOUNT_ID = 'YOUR_COMPOSIO_ACCOUNT_ID';
 const TZ = 'Europe/Madrid';
 
 // CLI args

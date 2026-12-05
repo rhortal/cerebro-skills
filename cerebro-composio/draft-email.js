@@ -25,9 +25,9 @@
 
 const path = require('path');
 const fs = require('fs');
-const { createClient } = require(path.join(__dirname, 'composio'));
+const { createClient, OUTLOOK_ID } = require(path.join(__dirname, 'composio'));
 
-const OUTLOOK_ACCOUNT_ID = 'YOUR_CLAUDE_INBOX_ACCOUNT_ID';
+const OUTLOOK_ACCOUNT_ID = OUTLOOK_ID; // was a stale local hardcode — now reads the shared constant
 
 // ── CLI args ──────────────────────────────────────────────────────────────────
 

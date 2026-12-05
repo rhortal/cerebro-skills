@@ -4,7 +4,7 @@
  * cerebro-newsletter-summary — Main skill entry point
  *
  * Fetches newsletters since the last run (max 7 days) and writes a summary to:
- * - Work: Work/Newsletters/YYYY-WXX.md (Outlook: newsletters-prod@company.com)
+ * - Work: Work/Newsletters/YYYY-WXX.md (Outlook: newsletters@company.com)
  * - Home: Personal/Newsletters/YYYY-WXX.md (Gmail: category:updates)
  *
  * State tracking via Claude System/newsletter_state.json
@@ -97,7 +97,7 @@ async function fetchWorkNewsletters() {
 
     // Filter for newsletters-prod
     const newsletters = (data.value || []).filter(msg =>
-      msg.from?.emailAddress?.address === 'newsletters-prod@company.com'
+      msg.from?.emailAddress?.address === 'newsletters@company.com'
     );
 
     if (newsletters.length === 0) {

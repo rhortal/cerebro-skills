@@ -19,9 +19,9 @@
  */
 
 const path = require('path');
-const { Composio, USER_ID, TZ } = require(path.join(__dirname, 'composio'));
+const { Composio, USER_ID, TZ, OUTLOOK_ID } = require(path.join(__dirname, 'composio'));
 
-const OUTLOOK_ACCOUNT_ID = 'YOUR_CLAUDE_INBOX_ACCOUNT_ID'; // Outlook connection with Chat.ReadWrite
+const OUTLOOK_ACCOUNT_ID = OUTLOOK_ID; // was a stale local hardcode — now reads the shared constant (Chat.ReadWrite scope)
 
 // ── CLI args ──────────────────────────────────────────────────────────────────
 

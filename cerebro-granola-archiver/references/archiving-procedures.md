@@ -39,27 +39,27 @@ This document provides step-by-step procedures for archiving Granola meetings at
 
 1. Get list of meeting IDs from gap analysis:
    ```
-   meeting-aaaaaaaa-0001-0001-0001-aaaaaaaaaaaa
-   meeting-aaaaaaaa-0001-0001-0001-bbbbbbbbbbbb
+   meeting-<ID>
+   meeting-<ID>
    [etc.]
    ```
 
-2. Retrieve first batch of 5 meetings via `mcp__granola__get_meetings()`:
+2. Retrieve first batch of 5 meetings via `mcp__claude_ai_Granola__get_meetings()`:
    ```json
    {
      "meeting_ids": [
-       "aaaaaaaa-0001-0001-0001-aaaaaaaaaaaa",
-       "aaaaaaaa-0001-0001-0001-bbbbbbbbbbbb",
-       "aaaaaaaa-0001-0001-0001-cccccccccccc",
-       "aaaaaaaa-0001-0001-0001-dddddddddddd",
-       "aaaaaaaa-0001-0001-0001-eeeeeeeeeeee"
+       "<ID>",
+       "<ID>",
+       "<ID>",
+       "<ID>",
+       "<ID>"
      ]
    }
    ```
 
-3. For each meeting returned, retrieve full transcript:
+3. For each meeting returned, copy the synced transcript with `scripts/granola-copy-transcript.sh` (never read it); only if it exits 2, retrieve it:
    ```
-   mcp__granola__get_meeting_transcript(meeting_id)
+   mcp__claude_ai_Granola__get_meeting_transcript(meeting_id)
    ```
 
 4. Create markdown files in `Work/Meetings/` directory:
@@ -98,9 +98,9 @@ This document provides step-by-step procedures for archiving Granola meetings at
 
 2. Retrieve only target meeting IDs:
    ```
-   meeting-bbbbbbbb-0002-0002-0002-aaaaaaaaaaaa (CRM Sales)
-   meeting-bbbbbbbb-0002-0002-0002-bbbbbbbbbbbb (CRM Service)
-   meeting-bbbbbbbb-0002-0002-0002-cccccccccccc (CRM Sponsor)
+   meeting-<ID> (CRM Sales)
+   meeting-<ID> (CRM Service)
+   meeting-<ID> (CRM Sponsor)
    ```
 
 3. Retrieve and archive via same process as Procedure 2
@@ -165,7 +165,7 @@ This document provides step-by-step procedures for archiving Granola meetings at
 
 **Steps:**
 
-1. As you archive and read transcripts, note new people:
+1. As you archive, note new people from the summaries (never read transcripts):
    - Names mentioned in discussions
    - Email addresses visible
    - Roles and responsibilities implied
@@ -182,9 +182,9 @@ This document provides step-by-step procedures for archiving Granola meetings at
 
 **Example discovery workflow:**
 ```
-While archiving meeting-bbbbbbbb-0002-0002-0002-cccccccccccc:
-- See "Alex Chen" mentioned (regional project lead)
-- Create Work/People/Alex Chen.md
+While archiving meeting-<ID>:
+- See "[Colleague C]" mentioned
+- Create Work/People/[Colleague C].md
 - Add to People Index
 - Link from CRM meeting file
 ```
@@ -234,7 +234,7 @@ When archiving, optimize tokens by:
 1. Run gap analysis: `sync_granola.py 2026-02-09 2026-02-13 --dry-run`
 2. Review output
 3. Retrieve first batch (5 meetings) via `get_meetings()`
-4. Get full transcripts for each via `get_meeting_transcript()`
+4. Copy each transcript with `scripts/granola-copy-transcript.sh`; `get_meeting_transcript()` only when the script exits 2
 5. Create markdown files in `Work/Meetings/`
 6. Repeat for remaining meetings
 7. Create weekly index linking all files

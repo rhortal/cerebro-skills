@@ -1,11 +1,13 @@
 ---
 name: cerebro-calendar
-description: Fetch Outlook calendar events via Composio. Handles self-bootstrap, OAuth check, and UTC→BCN timezone conversion. Use when accessing [USER]'s calendar for any purpose.
+description: Composio FALLBACK for Outlook calendar access — use only when the Anthropic Outlook MCP is unavailable or fails. MCP is always primary on work-machine. Handles self-bootstrap, OAuth check, and UTC→BCN timezone conversion.
 version: 1.0.0
 tags: [cerebro, calendar, outlook, composio, work]
 ---
 
 # cerebro-calendar
+
+> **Microsoft 365 approval timeout → Composio:** if any Microsoft 365 MCP call (mail, drafts, calendar, Teams, SharePoint, OneDrive) times out waiting for approval, or the MCP fails, redo it with the Composio CLI. An explicit denial is never routed around, and anything that reaches other people still needs [USER]'s approval in chat first. Details: `Claude System/References/outlook-mcp.md` → "Approval timeout → Composio".
 
 Reusable Outlook calendar access via Composio. Handles all the plumbing:
 - Self-installs `@composio/core` if `node_modules` missing
@@ -83,7 +85,7 @@ Each event in the returned array:
   "location": "Microsoft Teams",
   "onlineMeeting": "https://teams.microsoft.com/...",
   "attendees": [
-    { "name": "[DR3]", "email": "sofia@...", "type": "required" }
+    { "name": "[DR3]", "email": "dr3@...", "type": "required" }
   ],
   "organizer": { "name": "[USER]", "email": "..." },
   "body": "First 500 chars of meeting body (HTML stripped)..."

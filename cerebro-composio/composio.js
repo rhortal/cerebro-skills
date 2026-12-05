@@ -14,14 +14,14 @@
  * ─── EXPORTS ──────────────────────────────────────────────────────────────────
  *   Composio           — SDK constructor (use via createClient() instead)
  *   createClient(ms?)  — returns Composio instance, optional timeout override
- *   USER_ID            — 'user-cerebro'
+ *   USER_ID            — 'your-cerebro-user'
  *   TZ                 — 'Europe/Madrid'
  *
  *   Account ID constants (use these, never hardcode):
- *   OUTLOOK_ID         — 'YOUR_CLAUDE_INBOX_ACCOUNT_ID'   (primary Outlook / Graph)
- *   SHAREPOINT_ID      — 'YOUR_SHAREPOINT_ACCOUNT_ID'
- *   GMAIL_ID           — 'YOUR_GMAIL_ACCOUNT_ID'
- *   GCAL_ID            — 'YOUR_GCAL_ACCOUNT_ID'
+ *   OUTLOOK_ID         — see constant below (primary Outlook / Graph) — don't hardcode this value in docs/comments, it has drifted twice; read the live constant instead
+ *   SHAREPOINT_ID      — '<ID>'
+ *   GMAIL_ID           — 'YOUR_COMPOSIO_ACCOUNT_ID'
+ *   GCAL_ID            — 'YOUR_COMPOSIO_ACCOUNT_ID'
  *
  *   Graph API helpers (always use these — they handle errors correctly):
  *   graphGet(client, accountId, endpoint)         → data object / array
@@ -98,15 +98,15 @@ const { Composio } = require(path.join(__dirname, 'node_modules/@composio/core')
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const USER_ID = 'user-cerebro';
+const USER_ID = 'your-cerebro-user';
 const TZ      = 'Europe/Madrid';
 
 // Connected account IDs — use these, never hardcode inline
 // NOTE: proxyExecute is blocked on this Composio account — use CLI or Outlook MCP for reads
-const OUTLOOK_ID     = 'YOUR_OUTLOOK_ACCOUNT_ID';
-const SHAREPOINT_ID  = 'YOUR_SHAREPOINT_ACCOUNT_ID';
-const GMAIL_ID       = 'YOUR_GMAIL_ACCOUNT_ID';
-const GCAL_ID        = 'YOUR_GCAL_ACCOUNT_ID';
+const OUTLOOK_ID     = 'YOUR_COMPOSIO_ACCOUNT_ID'; // updated 2026-08-26 — previous value expired
+const SHAREPOINT_ID  = '<ID>';
+const GMAIL_ID       = 'YOUR_COMPOSIO_ACCOUNT_ID';
+const GCAL_ID        = 'YOUR_COMPOSIO_ACCOUNT_ID';
 
 // ── API key resolution ────────────────────────────────────────────────────────
 

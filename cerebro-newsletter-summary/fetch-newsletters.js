@@ -61,7 +61,7 @@ async function main() {
     // Filter for newsletters-prod client-side
     if (data.value) {
       data.value = data.value.filter(msg =>
-        msg.from?.emailAddress?.address === 'newsletters-prod@company.com'
+        msg.from?.emailAddress?.address === 'newsletters@company.com'
       );
     }
 
